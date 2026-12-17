@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Peng Chau ↔ Central Ferry</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --accent: #38bdf8;
+    --accent2: #22d3ee;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --success: #34d399;
+    --warning: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px;
+  }
+  h1 {
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 24px; text-align: center; }
+  .card {
+    background: var(--card);
+    border-radius: 20px;
+    padding: 28px 22px;
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+    margin-bottom: 16px;
+  }
+  .status {
+    text-align: center;
+    margin-bottom: 18px;
+    font-size: 1.05rem;
+  }
+  .status .location-badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(56,189,248,0.15);
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 0.95rem;
+    margin-top: 6px;
+  }
+  .next-ferry {
+    text-align: center;
+    margin: 12px 0 8px;
+  }
+  .next-ferry .time {
+    font-size: 3.2rem;
+    font-weight: 800;
+    letter-spacing: -1px;
+    color: var(--success);
+    line-height: 1;
+  }
+  .next-ferry .direction {
+    font-size: 1.15rem;
+    margin-top: 6px;
+    color: var(--text);
+  }
+  .next-ferry .eta {
+    color: var(--muted);
+    font-size: 0.95rem;
+    margin-top: 4px;
+  }
+  .btn {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
+  .btn-primary {
+    background: linear-gradient(90deg, #0ea5e9, #06b6d4);
+    color: white;
+  }
+  .btn-secondary {
+    background: #334155;
+    color: var(--text);
+    margin-top: 10px;
+  }
+  .upcoming {
+    margin-top: 18px;
+  }
+  .upcoming h3 {
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+  }
+  .time-chip {
+    display: inline-block;
+    background: #334155;
+    padding: 6px 12px;
+    border-radius: 8px;
+    margin: 4px 6px 4px 0;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+  .error { color: #f87171; text-align: center; margin: 12px 0; }
+  .note { font-size: 0.78rem; color: var(--muted); text-align: center; margin-top: 16px; line-height: 1.4; }
+  .manual {
+    margin-top: 14px;
+    text-align: center;
+  }
+  .manual label { font-size: 0.85rem; color: var(--muted); }
+  select {
+    margin-left: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #334155;
+    color: var(--text);
+    border: none;
+  }
+</style>
+</head>
+<body>
+  <h1>Peng Chau ↔ Central</h1>
+  <div class="subtitle">Next ferry based on your location</div>
+
+  <div class="card">
+    <div id="status" class="status">
+      <div>Checking location…</div>
+    </div>
+
+    <div id="result" style="display:none;">
+      <div class="next-ferry">
+        <div class="time" id="next-time">--:--</div>
+        <div class="direction" id="direction">–</div>
+        <div class="eta" id="eta"></div>
+      </div>
+      <div class="upcoming">
+        <h3>Also coming up</h3>
+        <div id="upcoming-list"></div>
+      </div>
+    </div>
+
+    <div id="error" class="error" style="display:none;"></div>
+
+    <button class="btn btn-primary" id="refresh">Refresh Location</button>
+    <button class="btn btn-secondary" id="manual-toggle">Set location manually</button>
+
+    <div class="manual" id="manual" style="display:none;">
+      <label>I am currently:
+        <select id="manual-select">
+          <option value="pengchau">On Peng Chau</option>
+          <option value="central">In Central / elsewhere</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="note">
+      Times from HKKF (effective 1 Apr 2026). Gate closing times.<br>
+      Automatically uses Sunday/PH schedule on Sundays and official HK public holidays 2026.<br>
+      Schedule subject to change. Check pier board if in doubt.
+    </div>
+  </div>
+
+<script>
+const PENGCHAU = { lat: 22.2847, lon: 114.0372 };
+const RADIUS_KM = 2.0;
+
+// Timetable (HH:MM 24h)
+const SCHEDULE = {
+  monSat: {
+    fromPengChau: ["03:40","05:30","06:15","07:00","07:25","07:45","08:20","08:35","09:15","10:00","10:45","11:30","12:15","13:00","13:45","14:30","15:15","16:00","16:55","17:25","18:15","18:50","19:45","20:30","21:15","22:05","22:45","23:30"],
+    fromCentral: ["03:00","07:10","07:40","08:00","08:30","09:15","10:00","10:45","11:30","12:15","13:10","13:45","14:30","15:15","16:10","16:45","17:30","18:00","18:30","19:00","19:30","20:00","20:30","21:15","22:00","22:45","23:30","00:30"]
+  },
+  sunPH: {
+    fromPengChau: ["03:40","05:30","06:30","07:00","07:50","08:40","09:30","10:20","11:10","11:50","12:50","13:30","14:30","15:20","16:10","17:00","17:50","18:40","19:30","20:20","21:15","22:00","22:50","23:35"],
+    fromCentral: ["03:00","07:00","07:50","08:40","09:30","10:20","11:05","12:00","12:45","13:40","14:30","15:20","16:10","17:00","17:50","18:40","19:30","20:20","21:15","22:00","22:50","23:40","00:30"]
+  }
+};
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// Official HK General Holidays 2026 & 2027 (from GovHK gazette)
+const HK_HOLIDAYS = new Set([
+  // 2026
+  "2026-01-01",
+  "2026-02-17", "2026-02-18", "2026-02-19",
+  "2026-04-03", "2026-04-04", "2026-04-06", "2026-04-07",
+  "2026-05-01", "2026-05-25",
+  "2026-06-19",
+  "2026-07-01",
+  "2026-09-26",
+  "2026-10-01", "2026-10-19",
+  "2026-12-25", "2026-12-26",
+  // 2027
+  "2027-01-01",
+  "2027-02-06", "2027-02-08", "2027-02-09",
+  "2027-03-26", "2027-03-27", "2027-03-29",
+  "2027-04-05",
+  "2027-05-01", "2027-05-13",
+  "2027-06-09",
+  "2027-07-01",
+  "2027-09-16",
+  "2027-10-01", "2027-10-08",
+  "2027-12-25", "2027-12-27"
+]);
+
+function toISODate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isHKPublicHoliday(date) {
+  return HK_HOLIDAYS.has(toISODate(date));
+}
+
+function isSundayOrPH(date) {
+  // Sunday or official HK public holiday → use Sunday/PH schedule
+  return date.getDay() === 0 || isHKPublicHoliday(date);
+}
+
+function getHolidayLabel(date) {
+  if (date.getDay() === 0) return "Sunday";
+  if (isHKPublicHoliday(date)) return "Public Holiday";
+  return null;
+}
+
+function getTimes(isOnPengChau, date) {
+  const key = isSundayOrPH(date) ? "sunPH" : "monSat";
+  return isOnPengChau ? SCHEDULE[key].fromPengChau : SCHEDULE[key].fromCentral;
+}
+
+function parseTime(hhmm, baseDate) {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date(baseDate);
+  d.setHours(h, m, 0, 0);
+  // Handle after-midnight times (00:30 means next day)
+  if (h < 4 && baseDate.getHours() >= 12) {
+    d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+function findNext(times, now) {
+  const today = new Date(now);
+  let candidates = [];
+
+  for (const t of times) {
+    let dt = parseTime(t, today);
+    if (dt > now) candidates.push({ time: t, dt });
+  }
+
+  // If none left today, take first of next day
+  if (candidates.length === 0) {
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    for (const t of times) {
+      let dt = parseTime(t, tomorrow);
+      candidates.push({ time: t, dt });
+    }
+  }
+
+  candidates.sort((a, b) => a.dt - b.dt);
+  return candidates;
+}
+
+function formatETA(diffMs) {
+  if (diffMs < 0) return "";
+  const mins = Math.round(diffMs / 60000);
+  if (mins < 1) return "leaving now";
+  if (mins < 60) return `in ${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return `in ${hrs}h ${rem}m`;
+}
+
+function render(isOnPengChau, forceManual = false) {
+  const now = new Date();
+  const times = getTimes(isOnPengChau, now);
+  const upcoming = findNext(times, now).slice(0, 5);
+  const next = upcoming[0];
+
+  document.getElementById("result").style.display = "block";
+  document.getElementById("error").style.display = "none";
+
+  document.getElementById("next-time").textContent = next.time;
+  document.getElementById("direction").textContent = isOnPengChau
+    ? "Peng Chau → Central"
+    : "Central → Peng Chau";
+  document.getElementById("eta").textContent = formatETA(next.dt - now);
+
+  const list = document.getElementById("upcoming-list");
+  list.innerHTML = "";
+  upcoming.slice(1).forEach(u => {
+    const chip = document.createElement("span");
+    chip.className = "time-chip";
+    chip.textContent = u.time;
+    list.appendChild(chip);
+  });
+
+  const badge = document.querySelector(".location-badge") || document.createElement("div");
+  badge.className = "location-badge";
+  const holiday = getHolidayLabel(now);
+  const locText = forceManual
+    ? (isOnPengChau ? "Manual: On Peng Chau" : "Manual: Not on Peng Chau")
+    : (isOnPengChau ? "You are on Peng Chau" : "You are not on Peng Chau");
+  badge.textContent = holiday ? `${locText} · ${holiday}` : locText;
+  document.getElementById("status").innerHTML = "";
+  document.getElementById("status").appendChild(badge);
+}
+
+function getLocation() {
+  document.getElementById("status").innerHTML = "<div>Getting location…</div>";
+  document.getElementById("result").style.display = "none";
+  document.getElementById("error").style.display = "none";
+
+  if (!navigator.geolocation) {
+    showError("Geolocation not supported. Use manual mode.");
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const dist = haversine(pos.coords.latitude, pos.coords.longitude, PENGCHAU.lat, PENGCHAU.lon);
+      const onIsland = dist <= RADIUS_KM;
+      render(onIsland);
+    },
+    err => {
+      showError("Could not get location. Please allow location access or use manual mode.");
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+function showError(msg) {
+  document.getElementById("error").textContent = msg;
+  document.getElementById("error").style.display = "block";
+  document.getElementById("status").innerHTML = "";
+}
+
+document.getElementById("refresh").onclick = getLocation;
+
+document.getElementById("manual-toggle").onclick = () => {
+  const m = document.getElementById("manual");
+  m.style.display = m.style.display === "none" ? "block" : "none";
+};
+
+document.getElementById("manual-select").onchange = (e) => {
+  const on = e.target.value === "pengchau";
+  render(on, true);
+};
+
+// Auto start
+getLocation();
+</script>
+</body>
+</html>
