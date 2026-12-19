@@ -61,3 +61,318 @@
     font-size: 3rem;
     font-weight: 800;
     letter-spacing: -1px;
+    color: var(--success);
+    line-height: 1;
+  }
+  .next-ferry .direction { font-size: 1.05rem; margin-top: 6px; }
+  .next-ferry .eta { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+  .note-mark { font-size: 0.75rem; color: var(--warning); margin-top: 4px; }
+  .btn {
+    width: 100%;
+    padding: 13px;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+  }
+  .btn-primary { background: linear-gradient(90deg, #0ea5e9, #06b6d4); color: white; }
+  .btn-secondary { background: #334155; color: var(--text); margin-top: 10px; }
+  .upcoming { margin-top: 16px; }
+  .upcoming h3 {
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+  .time-chip {
+    display: inline-block;
+    background: #334155;
+    padding: 5px 10px;
+    border-radius: 8px;
+    margin: 3px 5px 3px 0;
+    font-size: 0.85rem;
+    font-weight: 500;
+  }
+  .error { color: #f87171; text-align: center; margin: 12px 0; font-size: 0.9rem; }
+  .note { font-size: 0.75rem; color: var(--muted); text-align: center; margin-top: 14px; line-height: 1.45; }
+  .manual { margin-top: 12px; text-align: center; }
+  .manual label { font-size: 0.85rem; color: var(--muted); }
+  select {
+    margin-left: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #334155;
+    color: var(--text);
+    border: none;
+  }
+</style>
+</head>
+<body>
+  <h1>Peng Chau ↔ Discovery Bay</h1>
+  <div class="subtitle">via Trappist Monastery · Tsui Wah Ferry</div>
+
+  <div class="card">
+    <div id="status" class="status"><div>Checking location…</div></div>
+
+    <div id="result" style="display:none;">
+      <div class="next-ferry">
+        <div class="time" id="next-time">--:--</div>
+        <div class="direction" id="direction">–</div>
+        <div class="eta" id="eta"></div>
+        <div class="note-mark" id="note-mark"></div>
+      </div>
+      <div class="upcoming">
+        <h3>Also coming up</h3>
+        <div id="upcoming-list"></div>
+      </div>
+    </div>
+
+    <div id="error" class="error" style="display:none;"></div>
+
+    <button class="btn btn-primary" id="refresh">Refresh Location</button>
+    <button class="btn btn-secondary" id="manual-toggle">Set location manually</button>
+
+    <div class="manual" id="manual" style="display:none;">
+      <label>I am currently:
+        <select id="manual-select">
+          <option value="pengchau">On Peng Chau</option>
+          <option value="discoverybay">In Discovery Bay</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="note">
+      Times transcribed from the pier timetable photo.<br>
+      * = via Trappist Monastery &nbsp; (+) = Saturday only &nbsp; # = night sail (higher fare)<br>
+      Location requires HTTPS + permission. Works on static hosts (GitHub Pages etc.).
+    </div>
+  </div>
+
+<script>
+const PENGCHAU = { lat: 22.2847, lon: 114.0372 };
+const DISCOVERYBAY = { lat: 22.2969, lon: 114.0178 };
+const RADIUS_KM = 2.5;
+
+// Times from the uploaded timetable photo only
+const SCHEDULE = {
+  monSat: {
+    fromPengChau: [
+      {t:"06:30"}, {t:"07:00"}, {t:"07:20"}, {t:"07:45"}, {t:"08:30"},
+      {t:"09:10"}, {t:"10:15"}, {t:"11:20", via:true}, {t:"12:20", via:true},
+      {t:"13:00"}, {t:"14:20"}, {t:"15:30", satOnly:true}, {t:"16:05", via:true},
+      {t:"16:45"}, {t:"17:10", via:true}, {t:"17:45"}, {t:"18:15"}, {t:"18:45"},
+      {t:"19:45"}, {t:"20:45"}, {t:"22:00"}, {t:"23:10", night:true}
+    ],
+    fromDB: [
+      {t:"06:45"}, {t:"07:10"}, {t:"07:30"}, {t:"08:00", via:true}, {t:"08:45"},
+      {t:"09:20", via:true}, {t:"10:30", via:true}, {t:"11:40"}, {t:"12:40"},
+      {t:"13:20"}, {t:"14:35", via:true}, {t:"15:40", satOnly:true}, {t:"16:30"},
+      {t:"17:00"}, {t:"17:30"}, {t:"18:00"}, {t:"18:30"}, {t:"19:00"},
+      {t:"20:00"}, {t:"21:00"}, {t:"22:15"}, {t:"23:20", night:true}
+    ]
+  },
+  sunPH: {
+    fromPengChau: [
+      {t:"06:30"}, {t:"07:00"}, {t:"07:45"}, {t:"08:45"}, {t:"09:30"},
+      {t:"10:15", via:true}, {t:"11:00"}, {t:"12:10", via:true}, {t:"13:00"},
+      {t:"13:35"}, {t:"14:30"}, {t:"15:40"}, {t:"16:15", via:true}, {t:"17:00", via:true},
+      {t:"17:45"}, {t:"18:15"}, {t:"18:45"}, {t:"19:45"}, {t:"20:45"},
+      {t:"22:00"}, {t:"23:10", night:true}
+    ],
+    fromDB: [
+      {t:"06:45"}, {t:"07:10"}, {t:"08:00", via:true}, {t:"09:00"}, {t:"09:40", via:true},
+      {t:"10:40"}, {t:"11:15", via:true}, {t:"12:30"}, {t:"13:00"}, {t:"13:20"},
+      {t:"13:50"}, {t:"14:45", via:true}, {t:"15:50", via:true}, {t:"16:40"},
+      {t:"17:30"}, {t:"18:00"}, {t:"18:30"}, {t:"19:00"}, {t:"20:00"},
+      {t:"21:00"}, {t:"22:15"}, {t:"23:20", night:true}
+    ]
+  }
+};
+
+const HK_HOLIDAYS = new Set([
+  "2026-01-01","2026-02-17","2026-02-18","2026-02-19",
+  "2026-04-03","2026-04-04","2026-04-06","2026-04-07",
+  "2026-05-01","2026-05-25","2026-06-19","2026-07-01",
+  "2026-09-26","2026-10-01","2026-10-19","2026-12-25","2026-12-26",
+  "2027-01-01","2027-02-06","2027-02-08","2027-02-09",
+  "2027-03-26","2027-03-27","2027-03-29","2027-04-05",
+  "2027-05-01","2027-05-13","2027-06-09","2027-07-01",
+  "2027-09-16","2027-10-01","2027-10-08","2027-12-25","2027-12-27"
+]);
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function toISODate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isHKPublicHoliday(date) {
+  return HK_HOLIDAYS.has(toISODate(date));
+}
+
+function isSundayOrPH(date) {
+  return date.getDay() === 0 || isHKPublicHoliday(date);
+}
+
+function getHolidayLabel(date) {
+  if (date.getDay() === 0) return "Sunday";
+  if (isHKPublicHoliday(date)) return "Public Holiday";
+  return null;
+}
+
+function isSaturday(date) {
+  return date.getDay() === 6;
+}
+
+function getTimes(isOnPengChau, date) {
+  const key = isSundayOrPH(date) ? "sunPH" : "monSat";
+  const list = isOnPengChau ? SCHEDULE[key].fromPengChau : SCHEDULE[key].fromDB;
+  const sat = isSaturday(date);
+  return list.filter(item => !item.satOnly || sat);
+}
+
+function parseTime(hhmm, baseDate) {
+  const [h, m] = hhmm.split(":").map(Number);
+  const d = new Date(baseDate);
+  d.setHours(h, m, 0, 0);
+  if (h < 4 && baseDate.getHours() >= 12) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function findNext(times, now) {
+  const today = new Date(now);
+  let candidates = [];
+  for (const item of times) {
+    let dt = parseTime(item.t, today);
+    if (dt > now) candidates.push({ ...item, dt });
+  }
+  if (candidates.length === 0) {
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    for (const item of times) {
+      let dt = parseTime(item.t, tomorrow);
+      candidates.push({ ...item, dt });
+    }
+  }
+  candidates.sort((a, b) => a.dt - b.dt);
+  return candidates;
+}
+
+function formatETA(diffMs) {
+  if (diffMs < 0) return "";
+  const mins = Math.round(diffMs / 60000);
+  if (mins < 1) return "leaving now";
+  if (mins < 60) return `in ${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return `in ${hrs}h ${rem}m`;
+}
+
+function markText(item) {
+  const marks = [];
+  if (item.via) marks.push("* via Trappist");
+  if (item.satOnly) marks.push("Saturday only");
+  if (item.night) marks.push("# night fare");
+  return marks.join(" · ");
+}
+
+function render(isOnPengChau, forceManual = false) {
+  const now = new Date();
+  const times = getTimes(isOnPengChau, now);
+  const upcoming = findNext(times, now).slice(0, 5);
+  const next = upcoming[0];
+
+  document.getElementById("result").style.display = "block";
+  document.getElementById("error").style.display = "none";
+
+  document.getElementById("next-time").textContent = next.t;
+  document.getElementById("direction").textContent = isOnPengChau
+    ? "Peng Chau → Discovery Bay"
+    : "Discovery Bay → Peng Chau";
+  document.getElementById("eta").textContent = formatETA(next.dt - now);
+  document.getElementById("note-mark").textContent = markText(next) || "";
+
+  const list = document.getElementById("upcoming-list");
+  list.innerHTML = "";
+  upcoming.slice(1).forEach(u => {
+    const chip = document.createElement("span");
+    chip.className = "time-chip";
+    chip.textContent = u.t + (u.via ? "*" : "") + (u.night ? "#" : "");
+    list.appendChild(chip);
+  });
+
+  const badge = document.createElement("div");
+  badge.className = "location-badge";
+  const holiday = getHolidayLabel(now);
+  const locText = forceManual
+    ? (isOnPengChau ? "Manual: On Peng Chau" : "Manual: In Discovery Bay")
+    : (isOnPengChau ? "You are on Peng Chau" : "You are in Discovery Bay");
+  badge.textContent = holiday ? `${locText} · ${holiday}` : locText;
+  document.getElementById("status").innerHTML = "";
+  document.getElementById("status").appendChild(badge);
+}
+
+function getLocation() {
+  document.getElementById("status").innerHTML = "<div>Getting location…</div>";
+  document.getElementById("result").style.display = "none";
+  document.getElementById("error").style.display = "none";
+
+  if (!window.isSecureContext) {
+    showError("Location requires HTTPS.");
+    return;
+  }
+  if (!navigator.geolocation) {
+    showError("Geolocation not supported. Use manual mode.");
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const dPC = haversine(pos.coords.latitude, pos.coords.longitude, PENGCHAU.lat, PENGCHAU.lon);
+      const dDB = haversine(pos.coords.latitude, pos.coords.longitude, DISCOVERYBAY.lat, DISCOVERYBAY.lon);
+      const onPengChau = dPC < dDB && dPC <= RADIUS_KM;
+      render(onPengChau);
+    },
+    err => {
+      let msg = "Could not get location. ";
+      if (err.code === 1) msg += "Permission denied — allow location or use manual mode.";
+      else if (err.code === 2) msg += "Position unavailable.";
+      else if (err.code === 3) msg += "Timed out.";
+      else msg += "Use manual mode.";
+      showError(msg);
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+  );
+}
+
+function showError(msg) {
+  document.getElementById("error").textContent = msg;
+  document.getElementById("error").style.display = "block";
+  document.getElementById("status").innerHTML = "";
+}
+
+document.getElementById("refresh").onclick = getLocation;
+document.getElementById("manual-toggle").onclick = () => {
+  const m = document.getElementById("manual");
+  m.style.display = m.style.display === "none" ? "block" : "none";
+};
+document.getElementById("manual-select").onchange = (e) => {
+  render(e.target.value === "pengchau", true);
+};
+
+getLocation();
+</script>
+</body>
+</html>
